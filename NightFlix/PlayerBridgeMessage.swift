@@ -5,13 +5,20 @@ import Foundation
 /// VidFast (the built-in provider) posts `window.postMessage` envelopes of the form
 /// `{ type: "PLAYER_EVENT", data: { event, currentTime, duration, tmdbId, mediaType,
 /// season, episode, … } }`, plus `{ event: "status", data: 404 }` when none of its
-/// servers can play the title. The bridge also reports the user touching the page so
-/// the native chrome can reappear alongside the player's own controls.
+/// servers can play the title. It only posts them to a page that embeds it in a frame,
+/// though, and the app opens the player as the page itself. So the bridge also reads the
+/// page's `<video>` element (`NIGHTFLIX_PLAYBACK`), and `WebView` reports the page's
+/// address changing when the player moves to another episode.
+///
+/// The bridge also reports the user touching the page so the native chrome can reappear
+/// alongside the player's own controls.
 ///
 /// Older Videasy-style flat payloads (`{ id, type, timestamp, duration, progress }`)
 /// are still understood, so a custom provider with that format keeps working.
 enum PlayerBridgeMessage: Equatable {
     case progress(PlayerProgressEvent)
+    /// The page moved to another title or episode.
+    case routeChanged(PlayerPageRoute)
     /// The provider couldn't find a playable source for this title.
     case sourceUnavailable
     /// The user touched the player page.
@@ -54,6 +61,31 @@ enum PlayerBridgeMessage: Equatable {
         }
 
         return nil
+    }
+}
+
+/// The movie or episode a player page is showing, read from its address:
+/// `/movie/{id}` or `/tv/{id}/{season}/{episode}`, optionally below a base path.
+struct PlayerPageRoute: Equatable {
+    let id: String
+    let season: Int?
+    let episode: Int?
+
+    init?(url: URL) {
+        let parts = url.pathComponents
+
+        if let index = parts.lastIndex(of: "tv"), parts.count > index + 3,
+           let season = Int(parts[index + 2]), let episode = Int(parts[index + 3]) {
+            id = parts[index + 1]
+            self.season = season
+            self.episode = episode
+        } else if let index = parts.lastIndex(of: "movie"), parts.count > index + 1 {
+            id = parts[index + 1]
+            season = nil
+            episode = nil
+        } else {
+            return nil
+        }
     }
 }
 
@@ -117,6 +149,31 @@ struct PlayerProgressEvent: Equatable {
     }
 
     init?(root: [String: Any]) {
+        // The bridge's own reading of the page's <video> element:
+        // { type: "NIGHTFLIX_PLAYBACK", data: { event, currentTime, duration, url } }
+        if (root["type"] as? String) == "NIGHTFLIX_PLAYBACK" {
+            guard let data = root["data"] as? [String: Any],
+                  let kind = (data["event"] as? String).flatMap(Kind.init(rawValue:)),
+                  let currentTime = PlayerPayload.double(data["currentTime"]),
+                  let duration = PlayerPayload.double(data["duration"]), duration > 0 else { return nil }
+
+            let route = (data["url"] as? String)
+                .flatMap { URL(string: $0) }
+                .flatMap { PlayerPageRoute(url: $0) }
+
+            self.init(
+                kind: kind,
+                currentTime: currentTime,
+                duration: duration,
+                progress: (currentTime / duration) * 100,
+                id: route?.id ?? "",
+                mediaType: route.map { $0.season == nil ? "movie" : "tv" } ?? "",
+                season: route?.season,
+                episode: route?.episode
+            )
+            return
+        }
+
         // VidFast: { type: "PLAYER_EVENT", data: { event, currentTime, duration, … } }
         if (root["type"] as? String) == "PLAYER_EVENT" {
             guard let data = root["data"] as? [String: Any] else { return nil }

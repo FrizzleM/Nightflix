@@ -64,6 +64,7 @@ struct WebView: UIViewRepresentable {
         webView.scrollView.bounces = false
         webView.scrollView.isScrollEnabled = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
+        context.coordinator.observeRoute(of: webView)
         context.coordinator.load(url, reloadToken: reloadToken, in: webView)
         return webView
     }
@@ -235,8 +236,14 @@ struct WebView: UIViewRepresentable {
     /// Forwards the player's `postMessage` traffic to native code. VidFast posts
     /// `PLAYER_EVENT` envelopes and a `status` object; Videasy-style providers post
     /// flat progress payloads (sometimes as JSON strings). Anything else sharing the
-    /// window is ignored. Touches on the page are reported (throttled) so the app can
-    /// show its own chrome together with the player's controls.
+    /// window is ignored.
+    ///
+    /// VidFast only posts to a page that embeds it in a frame. Here the player *is* the
+    /// page, so nothing arrives, and the script reads the page's `<video>` element
+    /// instead. A page that does post its own position is left to report it by itself.
+    ///
+    /// Touches on the page are reported (throttled) so the app can show its own chrome
+    /// together with the player's controls.
     private static let playerBridgeScript = """
     (function () {
         var handlers = window.webkit && window.webkit.messageHandlers;
@@ -266,11 +273,45 @@ struct WebView: UIViewRepresentable {
             return hasPosition && hasIdentity;
         }
 
+        function hasOwnPosition(payload) {
+            if (payload.type === "PLAYER_EVENT") { return Number(payload.data.currentTime) > 0; }
+            return payload.timestamp !== undefined || payload.progress !== undefined;
+        }
+
+        var pageReportsProgress = false;
         window.addEventListener("message", function (event) {
             var payload = normalize(event.data);
             if (!payload || !shouldForward(payload)) { return; }
+            if (event.origin === location.origin && hasOwnPosition(payload)) { pageReportsProgress = true; }
             try { post(JSON.parse(JSON.stringify(payload))); } catch (e) {}
         }, false);
+
+        // Media events don't bubble, but they do pass the document while capturing, so
+        // this also covers the new <video> the player creates for each episode.
+        var shortestTitle = 60; // seconds; anything shorter is an ad or a stinger
+        var lastTick = 0;
+        function reportPlayback(event) {
+            var video = event.target;
+            if (pageReportsProgress || !(video instanceof HTMLVideoElement)) { return; }
+            if (!isFinite(video.duration) || video.duration < shortestTitle) { return; }
+            if (event.type === "timeupdate") {
+                var now = Date.now();
+                if (video.seeking || now - lastTick < 1000) { return; }
+                lastTick = now;
+            }
+            post({
+                type: "NIGHTFLIX_PLAYBACK",
+                data: {
+                    event: event.type,
+                    currentTime: video.currentTime,
+                    duration: video.duration,
+                    url: location.href
+                }
+            });
+        }
+        ["timeupdate", "pause", "seeked", "ended"].forEach(function (type) {
+            document.addEventListener(type, reportPlayback, true);
+        });
 
         var lastTouch = 0;
         function reportInteraction() {
@@ -387,6 +428,7 @@ struct WebView: UIViewRepresentable {
         /// The provider's "brand" label (e.g. `vidfast` for vidfast.vc), so the page may
         /// hop between the provider's own mirror domains but not to unrelated sites.
         private var allowedBrandLabel: String?
+        private var urlObservation: NSKeyValueObservation?
 
         init(
             isLoading: Binding<Bool>,
@@ -406,6 +448,19 @@ struct WebView: UIViewRepresentable {
 
             DispatchQueue.main.async { [weak self] in
                 self?.onMessage?(bridgeMessage)
+            }
+        }
+
+        /// Reports the title or episode in the page's address. The player goes to the next
+        /// episode without loading a new page, so no navigation callback runs for it.
+        func observeRoute(of webView: WKWebView) {
+            urlObservation = webView.observe(\.url) { [weak self] webView, _ in
+                guard let route = webView.url.flatMap({ PlayerPageRoute(url: $0) }) else { return }
+
+                // Same queue as the page's messages, so the two stay in order.
+                DispatchQueue.main.async {
+                    self?.onMessage?(.routeChanged(route))
+                }
             }
         }
 

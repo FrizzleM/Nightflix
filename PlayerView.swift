@@ -22,7 +22,10 @@ struct PlayerView: View {
     @State private var errorMessage: String?
     @State private var isSourceUnavailable = false
     @State private var reloadToken = 0
-    @State private var lastPersistedSeconds: Double = -.greatestFiniteMagnitude
+    /// Starts at 0 so the first seconds, before the player has jumped to the resume
+    /// position, don't overwrite the saved one.
+    @State private var lastPersistedSeconds: Double = 0
+    /// The episode the player has moved on to; nil while it's still the launched one.
     @State private var playingSeason: Int?
     @State private var playingEpisode: Int?
     @State private var isChromeVisible = true
@@ -66,8 +69,6 @@ struct PlayerView: View {
         .toolbar(.hidden, for: .navigationBar)
         .preferredColorScheme(.dark)
         .onAppear {
-            playingSeason = item.season
-            playingEpisode = item.episode
             Self.activatePlaybackAudioSession()
             NFOrientation.enterPlayback()
             showChrome()
@@ -136,12 +137,18 @@ struct PlayerView: View {
         .animation(.easeInOut(duration: 0.25), value: isChromeVisible)
     }
 
+    private var currentSeason: Int? { playingSeason ?? item.season }
+    private var currentEpisode: Int? { playingEpisode ?? item.episode }
+
+    private var isLaunchedEpisode: Bool {
+        currentSeason == item.season && currentEpisode == item.episode
+    }
+
     private var titleLine: String {
-        guard item.type == .tv, let season = playingSeason, let episode = playingEpisode else {
+        guard item.type == .tv, let season = currentSeason, let episode = currentEpisode else {
             return item.title
         }
 
-        let isLaunchedEpisode = season == item.season && episode == item.episode
         if isLaunchedEpisode, let name = item.episodeName, !name.isEmpty {
             return "\(item.title)  S\(season):E\(episode) “\(name)”"
         }
@@ -255,25 +262,35 @@ struct PlayerView: View {
             }
         case .progress(let event):
             handleProgress(event)
+        case .routeChanged(let route):
+            guard route.id == item.tmdbId else { return }
+            followEpisode(season: route.season, episode: route.episode)
         }
+    }
+
+    /// Follows the player to another episode. Continue Watching moves on right away, so
+    /// closing the player before the new episode starts doesn't leave the old one there.
+    private func followEpisode(season: Int?, episode: Int?) {
+        guard item.type == .tv, let season, let episode,
+              season != currentSeason || episode != currentEpisode else { return }
+
+        playingSeason = season
+        playingEpisode = episode
+        lastPersistedSeconds = 0
+        saveProgress(position: 0, duration: 0)
     }
 
     private func handleProgress(_ event: PlayerProgressEvent) {
         // Only act on events for the title we launched (ignore unrelated frames).
         guard event.id.isEmpty || event.id == item.tmdbId else { return }
 
-        if item.type == .tv {
-            playingSeason = event.season ?? playingSeason
-            playingEpisode = event.episode ?? playingEpisode
-        }
-
-        guard let continueWatchingManager else { return }
+        followEpisode(season: event.season ?? currentSeason, episode: event.episode ?? currentEpisode)
 
         // A finished movie leaves the Continue Watching rail. Series keep their entry so
         // autoplay can carry on to the next episode.
         if item.type == .movie,
            event.kind == .ended || event.fraction >= Self.completionFraction {
-            continueWatchingManager.markFinished(type: item.type, tmdbId: item.tmdbId)
+            continueWatchingManager?.markFinished(type: item.type, tmdbId: item.tmdbId)
             return
         }
 
@@ -285,21 +302,20 @@ struct PlayerView: View {
         }
         guard event.currentTime > 0 else { return }
         lastPersistedSeconds = event.currentTime
+        saveProgress(position: event.currentTime, duration: event.duration)
+    }
 
-        let season = event.season ?? playingSeason ?? item.season
-        let episode = event.episode ?? playingEpisode ?? item.episode
-        let matchesLaunchedEpisode = season == item.season && episode == item.episode
-
-        continueWatchingManager.recordProgress(
+    private func saveProgress(position: Double, duration: Double) {
+        continueWatchingManager?.recordProgress(
             type: item.type,
             tmdbId: item.tmdbId,
             title: item.title,
             posterPath: item.posterPath,
-            season: season,
-            episode: episode,
-            episodeName: matchesLaunchedEpisode ? item.episodeName : nil,
-            positionSeconds: event.currentTime,
-            durationSeconds: event.duration
+            season: currentSeason,
+            episode: currentEpisode,
+            episodeName: isLaunchedEpisode ? item.episodeName : nil,
+            positionSeconds: position,
+            durationSeconds: duration
         )
     }
 

@@ -27,7 +27,7 @@
           "version": "3.0.1",
           "buildVersion": "1",
           "date": "2026-11-27T10:15:25Z",
-          "localizedDescription": "Fixes player buttons (fullscreen, settings, skip) that often did not respond to taps.",
+          "localizedDescription": "Fixes the episode shown in the player and the Continue Watching progress, which stopped updating.",
           "minOSVersion": "17.0"
         }
       ],

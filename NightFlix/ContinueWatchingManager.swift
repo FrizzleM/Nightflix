@@ -45,7 +45,7 @@ final class ContinueWatchingManager {
         let isSameEpisode = existing?.season == season && existing?.episode == episode
         let resolvedEpisodeName = isSameEpisode ? (episodeName ?? existing?.episodeName) : episodeName
         let resolvedPoster = posterPath ?? existing?.posterPath
-        let resolvedDuration = durationSeconds > 0 ? durationSeconds : existing?.durationSeconds
+        let resolvedDuration = durationSeconds > 0 ? durationSeconds : (isSameEpisode ? existing?.durationSeconds : nil)
 
         addOrUpdate(
             item: ContinueWatchingItem(
