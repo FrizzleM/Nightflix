@@ -146,6 +146,9 @@ private struct NFRouterHost: ViewModifier {
             NFTitleStack(item: item)
         case .player(let item):
             PlayerView(item: item, continueWatchingManager: app.continueWatching)
+                // A title started while the last player is still closing would otherwise
+                // reuse that player: the old video keeps playing until the new page loads.
+                .id(item.id)
         case .search:
             NFSearchView()
         }

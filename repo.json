@@ -27,7 +27,7 @@
           "version": "3.0.2",
           "buildVersion": "1",
           "date": "2026-12-29T20:33:58Z",
-          "localizedDescription": "Fixes the episode shown in the player and the Continue Watching progress, which stopped updating.",
+          "localizedDescription": "Fixes the previous movie or show staying in the player when you started another one right after closing it.",
           "minOSVersion": "17.0"
         }
       ],
