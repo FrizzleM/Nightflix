@@ -22,11 +22,11 @@
       "screenshots": [],
       "versions": [
         {
-          "downloadURL": "https://github.com/FrizzleM/Nightflix/releases/download/v3.0.2/Nightflix.ipa",
-          "size": 6306028,
-          "version": "3.0.2",
+          "downloadURL": "https://github.com/FrizzleM/Nightflix/releases/download/v3.0.3/Nightflix.ipa",
+          "size": 6306141,
+          "version": "3.0.3",
           "buildVersion": "1",
-          "date": "2026-12-29T20:33:58Z",
+          "date": "2027-01-01T14:44:51Z",
           "localizedDescription": "Fixes the previous movie or show staying in the player when you started another one right after closing it.",
           "minOSVersion": "17.0"
         }
@@ -35,10 +35,10 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "3.0.2",
-      "versionDate": "2026-12-29T20:33:58Z",
-      "size": 6306028,
-      "downloadURL": "https://github.com/FrizzleM/Nightflix/releases/download/v3.0.2/Nightflix.ipa"
+      "version": "3.0.3",
+      "versionDate": "2027-01-01T14:44:51Z",
+      "size": 6306141,
+      "downloadURL": "https://github.com/FrizzleM/Nightflix/releases/download/v3.0.3/Nightflix.ipa"
     }
   ],
   "news": []
